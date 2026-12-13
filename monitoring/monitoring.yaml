@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tp04-prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tp04-discovery
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - list
+  - watch
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tp04-discovery
+subjects:
+- kind: ServiceAccount
+  name: tp04-prometheus
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tp04-discovery
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tp04-prometheus
+data:
+  prometheus.yml: "global:\n  evaluation_interval: 10s\n  scrape_interval: 10s\nrule_files:\n\
+    - /etc/prometheus/alerts.yml\nscrape_configs:\n- job_name: task-manager\n  kubernetes_sd_configs:\n\
+    \  - namespaces:\n      names:\n      - default\n    role: pod\n  metrics_path:\
+    \ /metrics\n  relabel_configs:\n  - action: keep\n    regex: task-manager\n  \
+    \  source_labels:\n    - __meta_kubernetes_pod_label_app\n  - action: keep\n \
+    \   regex: '8000'\n    source_labels:\n    - __meta_kubernetes_pod_container_port_number\n"
+  alerts.yml: "groups:\n- name: availability\n  rules:\n  - alert: TaskManagerUnavailable\n\
+    \    expr: (sum(up{job=\"task-manager\"}) == 0) or absent(up{job=\"task-manager\"\
+    })\n    for: 30s\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: tp04-prometheus
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v2.55.1
+        ports:
+        - containerPort: 9090
+        volumeMounts:
+        - name: config
+          mountPath: /etc/prometheus
+          readOnly: true
+      serviceAccountName: tp04-prometheus
+      volumes:
+      - name: config
+        configMap:
+          name: tp04-prometheus
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: tp04-prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: tp04-grafana
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: grafana
+        image: grafana/grafana:11.6.0
+        ports:
+        - containerPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector:
+    app: tp04-grafana
+  ports:
+  - port: 3000
+    targetPort: 3000

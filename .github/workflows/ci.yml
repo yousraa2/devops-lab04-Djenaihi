@@ -1,0 +1,44 @@
+name: Task Manager CI and source delivery
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: tasks
+          POSTGRES_USER: tasks
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tasks -d tasks"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Test SQLite mode
+        run: python -m unittest discover -s tests -v
+      - name: Test PostgreSQL mode
+        env:
+          DATABASE_URL: postgresql://tasks:ci-only-password@localhost:5432/tasks
+        run: python -m unittest discover -s tests -v
+      - name: Package tested source
+        if: github.event_name != 'pull_request'
+        run: git archive --format=zip --output=task-manager-source.zip HEAD
+      - name: Deliver tested source artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-manager-source
+          path: task-manager-source.zip
+          retention-days: 7
