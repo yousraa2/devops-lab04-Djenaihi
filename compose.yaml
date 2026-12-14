@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: task-db
+    environment:
+      POSTGRES_DB: tasksdb
+      POSTGRES_USER: taskuser
+      POSTGRES_PASSWORD: taskpassword
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskuser -d tasksdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    image: task-manager:v1
+    container_name: task-app
+    ports:
+      - "8080:8000"
+    environment:
+      APP_VERSION: "1.0"
+      PORT: "8000"
+      DATABASE_URL: "postgresql://taskuser:taskpassword@db:5432/tasksdb"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
